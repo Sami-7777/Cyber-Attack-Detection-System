@@ -10,7 +10,7 @@ from pathlib import Path
 # Add src to Python path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from database.connection import db_manager
+from src.database.connection import db_manager
 from database.models import AnalysisResult, Alert, ModelMetrics, SystemMetrics
 from core.logger import logger
 

@@ -288,43 +288,123 @@ class FeatureEngine:
         }
     
     def _calculate_risk_score(self, features: Dict) -> float:
-        """Calculate overall risk score."""
-        risk_factors = []
-        
-        # URL-based risk factors
-        if 'url' in features:
-            url_features = features['url']
-            if url_features.get('has_ip_address', False):
-                risk_factors.append(0.3)
-            if url_features.get('has_shortener', False):
-                risk_factors.append(0.2)
-            if url_features.get('entropy', 0) > 4.0:
-                risk_factors.append(0.2)
-        
-        # IP-based risk factors
-        if 'ip' in features:
-            ip_features = features['ip']
-            if ip_features.get('is_private', False):
-                risk_factors.append(0.1)
-            if ip_features.get('abuse_score', 0) > 0.5:
-                risk_factors.append(0.4)
-        
-        # Polymorphism risk
-        if 'polymorphism' in features:
-            poly_features = features['polymorphism']
-            if poly_features.get('has_encoding', False):
-                risk_factors.append(0.3)
-        
-        # Temporal risk
-        if 'temporal' in features:
-            temporal_features = features['temporal']
-            if temporal_features.get('burst_ratio', 0) > 0.5:
-                risk_factors.append(0.2)
-        
-        # Calculate weighted risk score
-        if risk_factors:
-            return min(1.0, sum(risk_factors))
-        return 0.0
+        """Weighted risk scoring with trust signals to minimize false positives."""
+        score = 0.0
+        weights = {
+            'malicious_indicators': 0.4,
+            'suspicious_patterns': 0.3,
+            'trust_signals': 0.3
+        }
+
+        url = features.get("url", {})
+        ip = features.get("ip", {})
+        temporal = features.get("temporal", {})
+        poly = features.get("polymorphism", {})
+
+        # --- Malicious Indicators (High Weight) ---
+        malicious_score = 0.0
+
+        # IP-based malicious indicators
+        if url.get("has_ip_address"):
+            malicious_score += 0.4
+
+        abuse = ip.get("abuse_score", 0)
+        if abuse > 0.9:
+            malicious_score += 0.6
+        elif abuse > 0.7:
+            malicious_score += 0.4
+        elif abuse > 0.5:
+            malicious_score += 0.2
+
+        # Temporal attack patterns
+        if temporal.get("burst_ratio", 0) > 0.8:
+            malicious_score += 0.3
+        elif temporal.get("burst_ratio", 0) > 0.6:
+            malicious_score += 0.15
+
+        # Polymorphism indicators
+        if poly.get("has_encoding"):
+            malicious_score += 0.2
+
+        malicious_score = min(malicious_score, 1.0)
+
+        # --- Suspicious Patterns (Medium Weight) ---
+        suspicious_score = 0.0
+
+        # Improved keyword analysis
+        keyword_score = url.get("suspicious_keyword_score", 0)
+        keyword_density = url.get("keyword_density", 0)
+
+        if keyword_score > 0.7:
+            suspicious_score += 0.4
+        elif keyword_score > 0.5:
+            suspicious_score += 0.25
+        elif keyword_score > 0.3:
+            suspicious_score += 0.15
+
+        # High keyword density is suspicious
+        if keyword_density > 0.05:
+            suspicious_score += 0.2
+        elif keyword_density > 0.02:
+            suspicious_score += 0.1
+
+        # URL shorteners (less suspicious with trust signals)
+        if url.get("has_shortener"):
+            suspicious_score += 0.08
+
+        # High entropy (but not too high to avoid false positives)
+        entropy = url.get("entropy", 0)
+        if entropy > 6.5:
+            suspicious_score += 0.15
+        elif entropy > 6.0:
+            suspicious_score += 0.08
+
+        suspicious_score = min(suspicious_score, 1.0)
+
+        # --- Trust Signals (High Weight - Reduces False Positives) ---
+        trust_score = 0.0
+
+        # Domain age (strong trust signal)
+        domain_age = url.get("domain_age_days")
+        if domain_age:
+            if domain_age > 365 * 5:  # 5+ years old
+                trust_score += 0.5
+            elif domain_age > 365 * 2:  # 2+ years old
+                trust_score += 0.3
+            elif domain_age > 365:  # 1+ years old
+                trust_score += 0.15
+
+        # Brand keywords (legitimate sites often have brand names)
+        brand_score = url.get("brand_keyword_score", 0)
+        if brand_score > 0.5:
+            trust_score += 0.3
+        elif brand_score > 0.2:
+            trust_score += 0.15
+
+        # HTTPS indicator (would need to be added to features)
+        # if url.get("has_https"):
+        #     trust_score += 0.2
+
+        # Clean IP reputation
+        ip_reputation = ip.get("reputation_score", 0.5)
+        if ip_reputation > 0.8:
+            trust_score += 0.2
+        elif ip_reputation > 0.6:
+            trust_score += 0.1
+
+        trust_score = min(trust_score, 1.0)
+
+        # --- Weighted Combination ---
+        final_score = (
+            malicious_score * weights['malicious_indicators'] +
+            suspicious_score * weights['suspicious_patterns'] -
+            trust_score * weights['trust_signals']  # Trust reduces risk
+        )
+
+        # Ensure score stays in 0-1 range
+        final_score = max(0.0, min(1.0, final_score))
+
+        return round(final_score, 3)
     
     def _calculate_suspicion_score(self, features: Dict) -> float:
         """Calculate suspicion score."""

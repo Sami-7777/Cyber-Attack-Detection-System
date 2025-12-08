@@ -7,14 +7,27 @@ from typing import Dict, List, Optional, Any, Union
 from datetime import datetime
 import structlog
 
-from ...database.models import AnalysisResult, AnalysisStatus, AttackType, SeverityLevel
-from ...database.connection import get_database
-from ...engine.hybrid_engine import hybrid_engine
-from ...features.feature_engine import feature_engine
-from ..dependencies import get_current_user, get_api_key
+from src.database.models import AnalysisResult, AnalysisStatus, AttackType, SeverityLevel
+from src.database.connection import get_database
+from src.engine.hybrid_engine import hybrid_engine
+from src.features.feature_engine import feature_engine
+from src.api.dependencies import get_current_user, get_api_key
 
 logger = structlog.get_logger(__name__)
 router = APIRouter()
+
+
+class DetectRequest(BaseModel):
+    """Request model for detection."""
+    url: str = Field(..., description="URL to detect threats in")
+
+
+class DetectResponse(BaseModel):
+    """Response model for detection."""
+    attack_type: str
+    severity: str
+    risk_score: float
+    confidence: float
 
 
 class AnalysisRequest(BaseModel):
@@ -22,7 +35,7 @@ class AnalysisRequest(BaseModel):
     target: str = Field(..., description="URL or IP address to analyze")
     target_type: str = Field(..., description="Type of target: 'url' or 'ip'")
     context: Optional[Dict[str, Any]] = Field(None, description="Additional context information")
-    
+
     @validator('target_type')
     def validate_target_type(cls, v):
         if v not in ['url', 'ip']:
@@ -61,6 +74,31 @@ class BatchAnalysisResponse(BaseModel):
     created_at: datetime
 
 
+@router.post("/detect", response_model=DetectResponse)
+async def detect_threat(request: DetectRequest) -> DetectResponse:
+    """Detect threats in a URL."""
+    try:
+        # Perform analysis
+        result = hybrid_engine.analyze(request.url, "url")
+
+        # Convert to response format
+        response = DetectResponse(
+            target=request.url,
+            target_type="url",
+            attack_type=result.get("attack_type", "unknown"),
+            confidence=result.get("confidence", 0.0),
+            severity=result.get("severity", "low"),
+            risk_score=result.get("risk_score", 0.0),
+            explanation=result.get("explanation", ""),
+            detected_at=datetime.utcnow()
+        )
+
+        return response
+    except Exception as e:
+        logger.error(f"Error in threat detection: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")
+
+
 @router.post("/analyze", response_model=AnalysisResponse)
 async def analyze_target(
     request: AnalysisRequest,
@@ -69,18 +107,18 @@ async def analyze_target(
 ):
     """Analyze a single target (URL or IP)."""
     try:
-        logger.info("Starting analysis", 
-                   target=request.target, 
+        logger.info("Starting analysis",
+                   target=request.target,
                    target_type=request.target_type,
                    user=current_user.get('username'))
-        
+
         # Perform analysis
         analysis_result = await hybrid_engine.analyze(
             target=request.target,
             target_type=request.target_type,
             context=request.context
         )
-        
+
         # Convert to response model
         response = AnalysisResponse(
             analysis_id=str(analysis_result.id),
@@ -95,17 +133,17 @@ async def analyze_target(
             created_at=analysis_result.created_at,
             updated_at=analysis_result.updated_at
         )
-        
-        logger.info("Analysis completed", 
+
+        logger.info("Analysis completed",
                    analysis_id=str(analysis_result.id),
                    attack_type=analysis_result.final_attack_type,
                    confidence=analysis_result.final_confidence)
-        
+
         return response
-        
+
     except Exception as e:
-        logger.error("Error during analysis", 
-                    target=request.target, 
+        logger.error("Error during analysis",
+                    target=request.target,
                     error=str(e))
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
 

@@ -142,23 +142,22 @@ class URLFeatureExtractor:
         }
     
     def _extract_keyword_features(self, url: str) -> Dict:
-        """Extract keyword-based features."""
+        """Extract keyword-based features with frequency analysis and combinations."""
         url_lower = url.lower()
-        
-        suspicious_keywords = []
-        for category, keywords in self.suspicious_keywords.items():
-            for keyword in keywords:
-                if keyword in url_lower:
-                    suspicious_keywords.append(f"{category}:{keyword}")
-        
-        brand_keywords = []
-        for brand in self.brand_keywords:
-            if brand in url_lower:
-                brand_keywords.append(brand)
-        
+
+        # Analyze suspicious keywords with frequency and context
+        suspicious_analysis = self._analyze_suspicious_keywords(url_lower)
+
+        # Analyze brand keywords with context
+        brand_analysis = self._analyze_brand_keywords(url_lower)
+
         return {
-            'suspicious_keywords': suspicious_keywords,
-            'brand_keywords': brand_keywords
+            'suspicious_keywords': suspicious_analysis['keywords'],
+            'suspicious_keyword_score': suspicious_analysis['score'],
+            'suspicious_keyword_combinations': suspicious_analysis['combinations'],
+            'brand_keywords': brand_analysis['keywords'],
+            'brand_keyword_score': brand_analysis['score'],
+            'keyword_density': suspicious_analysis['density']
         }
     
     def _extract_structure_features(self, parsed_url) -> Dict:
@@ -226,7 +225,7 @@ class URLFeatureExtractor:
     def _calculate_brand_similarity(self, url: str) -> float:
         """Calculate similarity to known brand domains."""
         url_lower = url.lower()
-        
+
         # Check for typosquatting patterns
         for brand in self.brand_keywords:
             if brand in url_lower:
@@ -237,8 +236,72 @@ class URLFeatureExtractor:
                     brand.replace('e', '3'), brand.replace('a', '4')
                 ]):
                     return 0.8  # High similarity but suspicious
-        
+
         return 0.0
+
+    def _analyze_suspicious_keywords(self, url_lower: str) -> Dict:
+        """Analyze suspicious keywords with frequency and combinations."""
+        keywords_found = []
+        keyword_score = 0.0
+        combinations = []
+        total_keywords = 0
+
+        # Count keyword frequencies and combinations
+        for category, keywords in self.suspicious_keywords.items():
+            category_keywords = []
+            for keyword in keywords:
+                count = url_lower.count(keyword)
+                if count > 0:
+                    total_keywords += count
+                    keywords_found.append(f"{category}:{keyword}")
+                    category_keywords.append(keyword)
+
+                    # Weight by keyword importance
+                    if category == 'phishing':
+                        keyword_score += count * 0.3
+                    elif category == 'malware':
+                        keyword_score += count * 0.4
+                    elif category == 'suspicious_patterns':
+                        keyword_score += count * 0.5
+
+            # Check for keyword combinations (2+ keywords from same category)
+            if len(category_keywords) >= 2:
+                combinations.append(f"{category}_combo:{len(category_keywords)}")
+
+        # Calculate keyword density (keywords per character)
+        density = total_keywords / len(url_lower) if url_lower else 0
+
+        # Normalize score to 0-1 range
+        keyword_score = min(keyword_score, 1.0)
+
+        # Boost score for combinations
+        if combinations:
+            keyword_score = min(keyword_score + 0.2, 1.0)
+
+        return {
+            'keywords': keywords_found,
+            'score': keyword_score,
+            'combinations': combinations,
+            'density': density
+        }
+
+    def _analyze_brand_keywords(self, url_lower: str) -> Dict:
+        """Analyze brand keywords with context."""
+        brands_found = []
+        brand_score = 0.0
+
+        for brand in self.brand_keywords:
+            if brand in url_lower:
+                brands_found.append(brand)
+                brand_score += 0.1  # Each brand match adds trust
+
+        # Normalize to 0-1
+        brand_score = min(brand_score, 1.0)
+
+        return {
+            'keywords': brands_found,
+            'score': brand_score
+        }
     
     def _get_minimal_features(self, url: str) -> URLFeatures:
         """Return minimal features when extraction fails."""

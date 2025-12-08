@@ -76,12 +76,12 @@ class RuleEngine:
                 description="Detect URLs with suspicious domain patterns",
                 rule_type=RuleType.URL_PATTERN,
                 attack_type=AttackType.PHISHING,
-                severity=SeverityLevel.HIGH,
+                severity=SeverityLevel.MEDIUM,  # Reduced from HIGH to reduce false positives
                 action=RuleAction.ALERT,
                 conditions={
-                    "url_entropy": {"min": 5.0},
+                    "url_entropy": {"min": 5.5},  # Increased threshold
                     "has_ip_address": True,
-                    "suspicious_keywords": {"min_count": 2}
+                    "suspicious_keyword_score": {"min": 0.4}  # Use new keyword score instead of count
                 }
             ),
             
@@ -204,11 +204,11 @@ class RuleEngine:
                 description="Multi-factor malware detection",
                 rule_type=RuleType.COMPOSITE,
                 attack_type=AttackType.MALWARE,
-                severity=SeverityLevel.CRITICAL,
-                action=RuleAction.BLOCK,
+                severity=SeverityLevel.HIGH,  # Reduced from CRITICAL to reduce false positives
+                action=RuleAction.ALERT,  # Changed from BLOCK to ALERT
                 conditions={
-                    "risk_score": {"min": 0.8},
-                    "anomaly_score": {"min": 0.7},
+                    "risk_score": {"min": 0.85},  # Increased threshold
+                    "anomaly_score": {"min": 0.8},  # Increased threshold
                     "threat_types": {"min_count": 2}
                 }
             )
